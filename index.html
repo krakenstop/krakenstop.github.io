@@ -50,8 +50,8 @@
 
   <script>
     const DB_URL = "https://chat-on-screen-eefd5-default-rtdb.europe-west1.firebasedatabase.app";
-    const COOLDOWN_SEC = 60; // Антиспам на текст: 1 минута
-    const RX_COOLDOWN_MS = 2000; // Пауза на реакции: 2 секунды
+    const COOLDOWN_SEC = 60;
+    const RX_COOLDOWN_MS = 2000;
 
     const room = new URLSearchParams(window.location.search).get("room");
     const statusEl = document.getElementById("status");
@@ -101,17 +101,27 @@
       rxBtns.forEach(b => b.disabled = true);
 
       try {
+        const checkRes = await fetch(`${DB_URL}/rooms/${room}/active.json`);
+        const isActive = await checkRes.json();
+
+        if (!isActive) {
+          statusEl.className = "status err";
+          statusEl.textContent = "Приём сейчас закрыт или мероприятие завершено.";
+          return;
+        }
+
         await fetch(`${DB_URL}/rooms/${room}/reactions.json`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ emoji, time: Date.now() })
         });
-      } catch (e) {}
-
-      setTimeout(() => {
-        rxLocked = false;
-        rxBtns.forEach(b => b.disabled = false);
-      }, RX_COOLDOWN_MS);
+      } catch (e) {
+      } finally {
+        setTimeout(() => {
+          rxLocked = false;
+          rxBtns.forEach(b => b.disabled = false);
+        }, RX_COOLDOWN_MS);
+      }
     }
 
     async function sendMessage() {
