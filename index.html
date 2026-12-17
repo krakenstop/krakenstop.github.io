@@ -9,11 +9,21 @@
     body { margin: 0; background: #0f1115; color: #f3f4f6; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
     .card { width: 100%; max-width: 420px; background: #181b22; padding: 24px; border-radius: 16px; border: 1px solid #2a2f3a; }
     h2 { margin: 0 0 16px; font-size: 20px; text-align: center; }
-    input, textarea { width: 100%; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px; border: 1px solid #2e3440; background: #0f1115; color: #fff; font-size: 16px; outline: none; }
-    input:focus, textarea:focus { border-color: #3b82f6; }
-    textarea { resize: none; height: 110px; }
-    button { width: 100%; padding: 14px; border: none; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: 0.2s; }
-    button:disabled { background: #374151; cursor: not-allowed; }
+    input[type="text"], textarea { width: 100%; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px; border: 1px solid #2e3440; background: #0f1115; color: #fff; font-size: 16px; outline: none; }
+    input[type="text"]:focus, textarea:focus { border-color: #3b82f6; }
+    textarea { resize: none; height: 100px; }
+
+    .photo-row { margin-bottom: 14px; }
+    .photo-label { display: block; width: 100%; padding: 11px; text-align: center; border-radius: 10px; border: 1px dashed #3b82f6; background: rgba(59, 130, 246, 0.08); color: #60a5fa; font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    .photo-label:hover { background: rgba(59, 130, 246, 0.15); }
+    #photo-input { display: none; }
+
+    .preview-box { display: none; position: relative; margin-top: 10px; border-radius: 10px; overflow: hidden; border: 1px solid #2e3440; background: #0f1115; text-align: center; }
+    .preview-box img { max-width: 100%; max-height: 200px; display: block; margin: 0 auto; }
+    .remove-photo { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,0.75); color: #fff; border: none; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; width: auto; }
+
+    button.send-btn { width: 100%; padding: 14px; border: none; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    button.send-btn:disabled { background: #374151; color: #9ca3af; cursor: not-allowed; }
     .status { margin-top: 14px; text-align: center; font-size: 14px; min-height: 20px; }
     .ok { color: #10b981; }
     .err { color: #ef4444; }
@@ -25,16 +35,35 @@
     <div id="form-box">
       <input id="name" type="text" maxlength="30" placeholder="Ваше имя (например, Алексей)">
       <textarea id="text" maxlength="200" placeholder="Ваше поздравление или сообщение..."></textarea>
-      <button id="send-btn" onclick="sendMessage()">Отправить</button>
+
+      <div class="photo-row">
+        <label class="photo-label" for="photo-input" id="photo-label">Прикрепить фото (необязательно)</label>
+        <input id="photo-input" type="file" accept="image/*">
+        <div id="preview-box" class="preview-box">
+          <img id="preview-img" src="" alt="Превью">
+          <button type="button" class="remove-photo" onclick="clearPhoto()">Убрать</button>
+        </div>
+      </div>
+
+      <button id="send-btn" class="send-btn" onclick="sendMessage()">Отправить</button>
     </div>
     <div id="status" class="status"></div>
   </div>
 
   <script>
-    const DB_URL = "https://chat-on-screen-eefd5-default-rtdb.europe-west1.firebasedatabase.app"; // БЕЗ слэша в конце
+    const DB_URL = "https://chat-on-screen-eefd5-default-rtdb.europe-west1.firebasedatabase.app";
+    const COOLDOWN_SEC = 60; // Антиспам: 1 минута
+
     const room = new URLSearchParams(window.location.search).get("room");
     const statusEl = document.getElementById("status");
     const btn = document.getElementById("send-btn");
+    const photoInput = document.getElementById("photo-input");
+    const previewBox = document.getElementById("preview-box");
+    const previewImg = document.getElementById("preview-img");
+    const photoLabel = document.getElementById("photo-label");
+
+    let compressedPhoto = null;
+    let cooldownTimer = null;
 
     if (!room) {
       document.getElementById("form-box").style.display = "none";
@@ -42,17 +71,104 @@
       statusEl.textContent = "Отсканируйте QR-код на экране мероприятия.";
     }
 
+    function checkCooldown() {
+      const lastSent = Number(localStorage.getItem("event_chat_last_sent") || 0);
+      const diff = Math.floor((Date.now() - lastSent) / 1000);
+      const left = COOLDOWN_SEC - diff;
+      if (left > 0) {
+        startCooldown(left);
+      }
+    }
+
+    function startCooldown(seconds) {
+      clearInterval(cooldownTimer);
+      let left = seconds;
+      btn.disabled = true;
+      btn.textContent = `Подождите ${left} сек...`;
+
+      cooldownTimer = setInterval(() => {
+        left--;
+        if (left <= 0) {
+          clearInterval(cooldownTimer);
+          btn.disabled = false;
+          btn.textContent = "Отправить";
+        } else {
+          btn.textContent = `Подождите ${left} сек...`;
+        }
+      }, 1000);
+    }
+
+    checkCooldown();
+
+    photoInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      statusEl.className = "status";
+      statusEl.textContent = "Сжимаем фото...";
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const MAX_SIZE = 900;
+          let w = img.width;
+          let h = img.height;
+
+          if (w > h && w > MAX_SIZE) {
+            h = Math.round((h * MAX_SIZE) / w);
+            w = MAX_SIZE;
+          } else if (h >= w && h > MAX_SIZE) {
+            w = Math.round((w * MAX_SIZE) / h);
+            h = MAX_SIZE;
+          }
+
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+
+          let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          if (dataUrl.length > 280000) {
+            dataUrl = canvas.toDataURL("image/jpeg", 0.5);
+          }
+
+          compressedPhoto = dataUrl;
+          previewImg.src = dataUrl;
+          previewBox.style.display = "block";
+          photoLabel.textContent = "Выбрать другое фото";
+          statusEl.textContent = "";
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function clearPhoto() {
+      compressedPhoto = null;
+      photoInput.value = "";
+      previewImg.src = "";
+      previewBox.style.display = "none";
+      photoLabel.textContent = "Прикрепить фото (необязательно)";
+    }
+
     async function sendMessage() {
       const name = document.getElementById("name").value.trim() || "Гость";
       const text = document.getElementById("text").value.trim();
-      if (!text) return;
+
+      if (!text && !compressedPhoto) {
+        statusEl.className = "status err";
+        statusEl.textContent = "Напишите текст или прикрепите фото.";
+        return;
+      }
 
       btn.disabled = true;
+      btn.textContent = "Отправка...";
       statusEl.className = "status";
-      statusEl.textContent = "Отправка...";
+      statusEl.textContent = "";
 
       try {
-        // 1. Проверяем через REST, открыта ли комната (0 подключений)
         const checkRes = await fetch(`${DB_URL}/rooms/${room}/active.json`);
         const isActive = await checkRes.json();
 
@@ -60,26 +176,35 @@
           statusEl.className = "status err";
           statusEl.textContent = "Приём сообщений сейчас закрыт или мероприятие завершено.";
           btn.disabled = false;
+          btn.textContent = "Отправить";
           return;
         }
 
-        // 2. Отправляем в очередь модерации через REST POST
+        const payload = { name, text, time: Date.now() };
+        if (compressedPhoto) {
+          payload.photo = compressedPhoto;
+        }
+
         const postRes = await fetch(`${DB_URL}/rooms/${room}/pending.json`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, text, time: Date.now() })
+          body: JSON.stringify(payload)
         });
 
         if (!postRes.ok) throw new Error();
 
         document.getElementById("text").value = "";
+        clearPhoto();
         statusEl.className = "status ok";
         statusEl.textContent = "Отправлено! Скоро появится на экране.";
+
+        localStorage.setItem("event_chat_last_sent", Date.now().toString());
+        startCooldown(COOLDOWN_SEC);
       } catch (e) {
         statusEl.className = "status err";
         statusEl.textContent = "Ошибка сети. Попробуйте ещё раз.";
-      } finally {
         btn.disabled = false;
+        btn.textContent = "Отправить";
       }
     }
   </script>
