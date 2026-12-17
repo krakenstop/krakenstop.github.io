@@ -17,6 +17,14 @@
     .status { margin-top: 14px; text-align: center; font-size: 14px; min-height: 20px; }
     .ok { color: #10b981; }
     .err { color: #ef4444; }
+
+    /* Блок быстрых реакций */
+    .reactions-wrap { margin-top: 18px; padding-top: 16px; border-top: 1px solid #2a2f3a; text-align: center; }
+    .reactions-title { font-size: 13px; color: #9ca3af; margin-bottom: 10px; }
+    .reactions-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .rx-btn { padding: 12px 0; font-size: 24px; background: #222631; border: 1px solid #2e3440; border-radius: 12px; cursor: pointer; transition: transform 0.12s, background 0.15s; }
+    .rx-btn:active { transform: scale(0.9); background: #2e3445; }
+    .rx-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   </style>
 </head>
 <body>
@@ -26,18 +34,30 @@
       <input id="name" type="text" maxlength="30" placeholder="Ваше имя (например, Алексей)">
       <textarea id="text" maxlength="200" placeholder="Ваше поздравление или сообщение..."></textarea>
       <button id="send-btn" class="send-btn" onclick="sendMessage()">Отправить</button>
+
+      <div class="reactions-wrap">
+        <div class="reactions-title">Отправить реакцию на экран</div>
+        <div class="reactions-row">
+          <button class="rx-btn" onclick="sendReaction('❤️')">❤️</button>
+          <button class="rx-btn" onclick="sendReaction('🔥')">🔥</button>
+          <button class="rx-btn" onclick="sendReaction('👏')">👏</button>
+          <button class="rx-btn" onclick="sendReaction('🥂')">🥂</button>
+        </div>
+      </div>
     </div>
     <div id="status" class="status"></div>
   </div>
 
   <script>
     const DB_URL = "https://chat-on-screen-eefd5-default-rtdb.europe-west1.firebasedatabase.app";
-    const COOLDOWN_SEC = 60; // Антиспам: 1 минута
+    const COOLDOWN_SEC = 60; // Антиспам на текст: 1 минута
+    const RX_COOLDOWN_MS = 2000; // Пауза на реакции: 2 секунды
 
     const room = new URLSearchParams(window.location.search).get("room");
     const statusEl = document.getElementById("status");
     const btn = document.getElementById("send-btn");
     let cooldownTimer = null;
+    let rxLocked = false;
 
     if (!room) {
       document.getElementById("form-box").style.display = "none";
@@ -73,6 +93,26 @@
     }
 
     checkCooldown();
+
+    async function sendReaction(emoji) {
+      if (!room || rxLocked) return;
+      rxLocked = true;
+      const rxBtns = document.querySelectorAll(".rx-btn");
+      rxBtns.forEach(b => b.disabled = true);
+
+      try {
+        await fetch(`${DB_URL}/rooms/${room}/reactions.json`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emoji, time: Date.now() })
+        });
+      } catch (e) {}
+
+      setTimeout(() => {
+        rxLocked = false;
+        rxBtns.forEach(b => b.disabled = false);
+      }, RX_COOLDOWN_MS);
+    }
 
     async function sendMessage() {
       const name = document.getElementById("name").value.trim() || "Гость";
