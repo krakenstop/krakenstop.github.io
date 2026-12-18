@@ -10,51 +10,35 @@
     .wrap { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
     .card { width: 100%; background: #181b22; padding: 24px; border-radius: 16px; border: 1px solid #2a2f3a; }
     h2 { margin: 0 0 16px; font-size: 20px; text-align: center; }
-    input[type="text"], textarea { width: 100%; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px; border: 1px solid #2e3440; background: #0f1115; color: #fff; font-size: 16px; outline: none; }
+    input[type="text"], textarea { width: 100%; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px; border: 1px solid #2e3440; background: #0f1115; color: #fff; font-size: 16px; outline: none; transition: border-color 0.15s; }
     input[type="text"]:focus, textarea:focus { border-color: #3b82f6; }
+    input.invalid, textarea.invalid { border-color: #ef4444; }
     textarea { resize: none; height: 110px; }
     button.send-btn { width: 100%; padding: 14px; border: none; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: 0.2s; }
     button.send-btn:disabled { background: #374151; color: #9ca3af; cursor: not-allowed; }
     .status { margin-top: 14px; text-align: center; font-size: 14px; min-height: 20px; }
-    .ok { color: #10b981; }
-    .err { color: #ef4444; }
-
-    /* Блок голосования */
+    .ok { color: #10b981; } .err { color: #ef4444; }
     #poll-box { display: none; border: 1px solid rgba(56, 189, 248, 0.45); background: linear-gradient(160deg, #1b2232, #181b22); }
     #poll-box.visible { display: block; animation: popIn 0.3s ease-out; }
     @keyframes popIn { from { opacity: 0; transform: translateY(-10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .poll-badge { text-align: center; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #38bdf8; margin-bottom: 8px; }
     .poll-q { font-size: 20px; font-weight: 800; text-align: center; margin-bottom: 16px; line-height: 1.3; }
     .poll-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .poll-btn {
-      padding: 18px 12px;
-      border: none;
-      border-radius: 14px;
-      font-size: 17px;
-      font-weight: 800;
-      color: #fff;
-      cursor: pointer;
-      transition: transform 0.12s, opacity 0.2s;
-      word-break: break-word;
-    }
+    .poll-btn { padding: 18px 12px; border: none; border-radius: 14px; font-size: 17px; font-weight: 800; color: #fff; cursor: pointer; transition: transform 0.12s, opacity 0.2s; word-break: break-word; }
     .poll-btn:active { transform: scale(0.95); }
     .poll-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .poll-btn.opt-a { background: linear-gradient(135deg, #0284c7, #3b82f6); box-shadow: 0 6px 20px rgba(59, 130, 246, 0.35); }
-    .poll-btn.opt-b { background: linear-gradient(135deg, #db2777, #ec4899); box-shadow: 0 6px 20px rgba(236, 72, 153, 0.35); }
+    .poll-btn.opt-a { background: linear-gradient(135deg, #0284c7, #3b82f6); }
+    .poll-btn.opt-b { background: linear-gradient(135deg, #db2777, #ec4899); }
     .poll-note { margin-top: 12px; text-align: center; font-size: 14px; color: #10b981; font-weight: 600; min-height: 20px; }
-
-    /* Блок быстрых реакций */
     .reactions-wrap { margin-top: 18px; padding-top: 16px; border-top: 1px solid #2a2f3a; text-align: center; }
     .reactions-title { font-size: 13px; color: #9ca3af; margin-bottom: 10px; }
     .reactions-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .rx-btn { padding: 12px 0; font-size: 24px; background: #222631; border: 1px solid #2e3440; border-radius: 12px; cursor: pointer; transition: transform 0.12s, background 0.15s; }
-    .rx-btn:active { transform: scale(0.9); background: #2e3445; }
+    .rx-btn { padding: 12px 0; font-size: 24px; background: #222631; border: 1px solid #2e3440; border-radius: 12px; cursor: pointer; }
     .rx-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <!-- Карточка живого голосования -->
     <div id="poll-box" class="card">
       <div class="poll-badge">Голосование</div>
       <div id="poll-q" class="poll-q"></div>
@@ -65,14 +49,12 @@
       <div id="poll-note" class="poll-note"></div>
     </div>
 
-    <!-- Карточка чата -->
     <div class="card">
       <h2>Написать на экран</h2>
       <div id="form-box">
-        <input id="name" type="text" maxlength="30" placeholder="Ваше имя (например, Алексей)">
-        <textarea id="text" maxlength="200" placeholder="Ваше поздравление или сообщение..."></textarea>
+        <input id="name" type="text" maxlength="30" autocomplete="given-name" placeholder="Ваше имя (обязательно, например, Алексей)" oninput="onFieldInput(this)" onblur="saveNameIfValid()">
+        <textarea id="text" maxlength="200" placeholder="Ваше поздравление или сообщение..." oninput="onFieldInput(this)"></textarea>
         <button id="send-btn" class="send-btn" onclick="sendMessage()">Отправить</button>
-
         <div class="reactions-wrap">
           <div class="reactions-title">Отправить реакцию на экран</div>
           <div class="reactions-row">
@@ -89,104 +71,110 @@
 
   <script>
     const DB_URL = "https://chat-on-screen-eefd5-default-rtdb.europe-west1.firebasedatabase.app";
-    const COOLDOWN_SEC = 60;
-    const RX_COOLDOWN_MS = 2000;
+    const COOLDOWN_SEC = 60, RX_COOLDOWN_MS = 2000, FETCH_TIMEOUT_MS = 5000;
+    const NAME_STORAGE_KEY = "event_chat_guest_name";
+    const ROOM_PATTERN = /^[a-zA-Z0-9_-]{4,32}$/;
 
-    const room = new URLSearchParams(window.location.search).get("room");
-    const statusEl = document.getElementById("status");
-    const btn = document.getElementById("send-btn");
-    let cooldownTimer = null;
-    let rxLocked = false;
-    let activePollId = null;
+    const rawRoom = (new URLSearchParams(window.location.search).get("room") || "").trim();
+    const room = ROOM_PATTERN.test(rawRoom) ? rawRoom : null;
+
+    const statusEl = document.getElementById("status"), btn = document.getElementById("send-btn");
+    const nameInput = document.getElementById("name"), textInput = document.getElementById("text");
+    let cooldownTimer = null, rxLocked = false, activePollId = null, pollInFlight = false;
+
+    function safeGet(key) {
+      try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function safeSet(key, value) {
+      try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
+    }
+
+    async function fetchWithTimeout(url, options = {}) {
+      const hasAbort = typeof AbortController !== "undefined";
+      const controller = hasAbort ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS) : null;
+      try {
+        return await fetch(url, { ...options, signal: controller ? controller.signal : undefined });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    function onFieldInput(el) {
+      el.classList.remove("invalid");
+      if (statusEl.classList.contains("err")) {
+        statusEl.className = "status";
+        statusEl.textContent = "";
+      }
+    }
+
+    function saveNameIfValid() {
+      const clean = nameInput.value.trim();
+      if (clean.length >= 2) safeSet(NAME_STORAGE_KEY, clean.slice(0, 30));
+    }
+
+    const savedName = (safeGet(NAME_STORAGE_KEY) || "").trim();
+    if (savedName) nameInput.value = savedName.slice(0, 30);
 
     if (!room) {
       document.getElementById("form-box").style.display = "none";
       statusEl.className = "status err";
-      statusEl.textContent = "Отсканируйте QR-код на экране мероприятия.";
+      statusEl.textContent = "Отсканируйте корректный QR-код на экране мероприятия.";
     }
 
-    // ===== Проверка активного голосования раз в 4 секунды =====
     async function checkPoll() {
-      if (!room) return;
+      if (!room || pollInFlight) return;
+      pollInFlight = true;
       try {
-        const res = await fetch(`${DB_URL}/rooms/${room}/poll/meta.json`);
+        const res = await fetchWithTimeout(`${DB_URL}/rooms/${room}/poll/meta.json`);
+        if (!res.ok) return;
         const meta = await res.json();
         const box = document.getElementById("poll-box");
-
-        if (!meta || meta.status !== "active") {
+        if (!meta || meta.status !== "active" || !meta.id) {
           box.classList.remove("visible");
           activePollId = null;
           return;
         }
-
-        activePollId = meta.id;
+        activePollId = String(meta.id);
         document.getElementById("poll-q").textContent = meta.question || "Голосование";
-        const btnA = document.getElementById("poll-btn-a");
-        const btnB = document.getElementById("poll-btn-b");
-        const note = document.getElementById("poll-note");
-
+        const btnA = document.getElementById("poll-btn-a"), btnB = document.getElementById("poll-btn-b"), note = document.getElementById("poll-note");
         btnA.textContent = meta.optA || "Вариант 1";
         btnB.textContent = meta.optB || "Вариант 2";
-
-        const votedChoice = localStorage.getItem(`poll_voted_${meta.id}`);
-        if (votedChoice) {
-          btnA.disabled = true;
-          btnB.disabled = true;
-          note.textContent = `Ваш голос принят!`;
-        } else {
-          btnA.disabled = false;
-          btnB.disabled = false;
-          note.textContent = "";
-        }
-
+        const voted = safeGet(`poll_voted_${activePollId}`);
+        btnA.disabled = btnB.disabled = !!voted;
+        note.textContent = voted ? "Ваш голос принят!" : "";
         box.classList.add("visible");
       } catch (e) {}
+      finally { pollInFlight = false; }
     }
 
     async function castVote(choice) {
-      if (!room || !activePollId) return;
+      if (!room || !activePollId || (choice !== "A" && choice !== "B")) return;
       const pollId = activePollId;
-      const btnA = document.getElementById("poll-btn-a");
-      const btnB = document.getElementById("poll-btn-b");
-      const note = document.getElementById("poll-note");
-
-      btnA.disabled = true;
-      btnB.disabled = true;
-
+      const btnA = document.getElementById("poll-btn-a"), btnB = document.getElementById("poll-btn-b"), note = document.getElementById("poll-note");
+      btnA.disabled = btnB.disabled = true;
       try {
-        const res = await fetch(`${DB_URL}/rooms/${room}/poll/votes.json`, {
+        const res = await fetchWithTimeout(`${DB_URL}/rooms/${room}/poll/votes.json`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(choice)
         });
         if (!res.ok) throw new Error();
-        localStorage.setItem(`poll_voted_${pollId}`, choice);
+        safeSet(`poll_voted_${pollId}`, choice);
         note.textContent = "Ваш голос принят!";
       } catch (e) {
-        btnA.disabled = false;
-        btnB.disabled = false;
+        btnA.disabled = btnB.disabled = false;
         note.textContent = "Не удалось отправить голос.";
       }
     }
 
-    if (room) {
-      checkPoll();
-      setInterval(checkPoll, 4000);
-    }
-
-    function checkCooldown() {
-      const lastSent = Number(localStorage.getItem("event_chat_last_sent") || 0);
-      const diff = Math.floor((Date.now() - lastSent) / 1000);
-      const left = COOLDOWN_SEC - diff;
-      if (left > 0) startCooldown(left);
-    }
+    if (room) { checkPoll(); setInterval(checkPoll, 4000); }
 
     function startCooldown(seconds) {
       clearInterval(cooldownTimer);
-      let left = seconds;
+      let left = Math.max(1, Math.floor(seconds));
       btn.disabled = true;
       btn.textContent = `Подождите ${left} сек...`;
-
       cooldownTimer = setInterval(() => {
         left--;
         if (left <= 0) {
@@ -199,30 +187,34 @@
       }, 1000);
     }
 
-    checkCooldown();
+    const lastSent = Number(safeGet("event_chat_last_sent") || 0);
+    if (Number.isFinite(lastSent) && lastSent > 0) {
+      const leftInit = COOLDOWN_SEC - Math.floor((Date.now() - lastSent) / 1000);
+      if (leftInit > 0) startCooldown(leftInit);
+    }
 
     async function sendReaction(emoji) {
       if (!room || rxLocked) return;
       rxLocked = true;
       const rxBtns = document.querySelectorAll(".rx-btn");
       rxBtns.forEach(b => b.disabled = true);
-
       try {
-        const checkRes = await fetch(`${DB_URL}/rooms/${room}/active.json`);
-        const isActive = await checkRes.json();
-
+        const activeRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/active.json`);
+        const isActive = activeRes.ok ? await activeRes.json() : false;
         if (!isActive) {
           statusEl.className = "status err";
           statusEl.textContent = "Приём сейчас закрыт или мероприятие завершено.";
           return;
         }
-
-        await fetch(`${DB_URL}/rooms/${room}/reactions.json`, {
+        const postRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/reactions.json`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ emoji, time: Date.now() })
         });
+        if (!postRes.ok) throw new Error();
       } catch (e) {
+        statusEl.className = "status err";
+        statusEl.textContent = "Не удалось отправить реакцию.";
       } finally {
         setTimeout(() => {
           rxLocked = false;
@@ -232,10 +224,23 @@
     }
 
     async function sendMessage() {
-      const name = document.getElementById("name").value.trim() || "Гость";
-      const text = document.getElementById("text").value.trim();
+      if (!room) return;
+      const name = nameInput.value.trim();
+      const text = textInput.value.trim();
 
+      nameInput.classList.remove("invalid");
+      textInput.classList.remove("invalid");
+
+      if (name.length < 2) {
+        nameInput.classList.add("invalid");
+        nameInput.focus();
+        statusEl.className = "status err";
+        statusEl.textContent = "Введите ваше имя (минимум 2 символа).";
+        return;
+      }
       if (!text) {
+        textInput.classList.add("invalid");
+        textInput.focus();
         statusEl.className = "status err";
         statusEl.textContent = "Напишите сообщение.";
         return;
@@ -247,9 +252,8 @@
       statusEl.textContent = "";
 
       try {
-        const checkRes = await fetch(`${DB_URL}/rooms/${room}/active.json`);
-        const isActive = await checkRes.json();
-
+        const activeRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/active.json`);
+        const isActive = activeRes.ok ? await activeRes.json() : false;
         if (!isActive) {
           statusEl.className = "status err";
           statusEl.textContent = "Приём сообщений сейчас закрыт или мероприятие завершено.";
@@ -257,20 +261,17 @@
           btn.textContent = "Отправить";
           return;
         }
-
-        const postRes = await fetch(`${DB_URL}/rooms/${room}/pending.json`, {
+        const postRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/pending.json`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, text, time: Date.now() })
         });
-
         if (!postRes.ok) throw new Error();
-
-        document.getElementById("text").value = "";
+        safeSet(NAME_STORAGE_KEY, name);
+        textInput.value = "";
         statusEl.className = "status ok";
         statusEl.textContent = "Отправлено! Скоро появится на экране.";
-
-        localStorage.setItem("event_chat_last_sent", Date.now().toString());
+        safeSet("event_chat_last_sent", Date.now().toString());
         startCooldown(COOLDOWN_SEC);
       } catch (e) {
         statusEl.className = "status err";
