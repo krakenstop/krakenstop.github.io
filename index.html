@@ -16,8 +16,11 @@
     textarea { resize: none; height: 110px; }
     button.send-btn { width: 100%; padding: 14px; border: none; border-radius: 10px; background: #3b82f6; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: 0.2s; }
     button.send-btn:disabled { background: #374151; color: #9ca3af; cursor: not-allowed; }
-    .status { margin-top: 14px; text-align: center; font-size: 14px; min-height: 20px; }
-    .ok { color: #10b981; } .err { color: #ef4444; }
+    .status { margin-top: 14px; text-align: center; font-size: 14px; line-height: 1.45; min-height: 20px; }
+    .ok { color: #10b981; } .err { color: #ef4444; } .muted { color: #9ca3af; }
+    .stub-box { text-align: center; padding: 8px 0 4px; }
+    .stub-title { font-size: 18px; font-weight: 700; color: #f3f4f6; margin-bottom: 8px; }
+    .stub-desc { font-size: 14px; color: #9ca3af; line-height: 1.5; }
     #poll-box { display: none; border: 1px solid rgba(56, 189, 248, 0.45); background: linear-gradient(160deg, #1b2232, #181b22); }
     #poll-box.visible { display: block; animation: popIn 0.3s ease-out; }
     @keyframes popIn { from { opacity: 0; transform: translateY(-10px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -51,7 +54,11 @@
 
     <div class="card">
       <h2>Написать на экран</h2>
-      <div id="form-box">
+      <div id="stub-box" class="stub-box" style="display:none;">
+        <div id="stub-title" class="stub-title">Комната недоступна</div>
+        <div id="stub-desc" class="stub-desc">Мероприятие завершено или ссылка устарела. Отсканируйте актуальный QR-код на экране.</div>
+      </div>
+      <div id="form-box" style="display:none;">
         <input id="name" type="text" maxlength="30" autocomplete="given-name" placeholder="Ваше имя (обязательно, например, Алексей)" oninput="onFieldInput(this)" onblur="saveNameIfValid()">
         <textarea id="text" maxlength="200" placeholder="Ваше поздравление или сообщение..." oninput="onFieldInput(this)"></textarea>
         <button id="send-btn" class="send-btn" onclick="sendMessage()">Отправить</button>
@@ -65,7 +72,7 @@
           </div>
         </div>
       </div>
-      <div id="status" class="status"></div>
+      <div id="status" class="status muted"></div>
     </div>
   </div>
 
@@ -73,14 +80,19 @@
     const DB_URL = "https://chat-on-screen-eefd5-default-rtdb.europe-west1.firebasedatabase.app";
     const COOLDOWN_SEC = 60, RX_COOLDOWN_MS = 2000, FETCH_TIMEOUT_MS = 5000;
     const NAME_STORAGE_KEY = "event_chat_guest_name";
-    const ROOM_PATTERN = /^[a-zA-Z0-9_-]{4,32}$/;
+    const ROOM_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
 
     const rawRoom = (new URLSearchParams(window.location.search).get("room") || "").trim();
     const room = ROOM_PATTERN.test(rawRoom) ? rawRoom : null;
 
     const statusEl = document.getElementById("status"), btn = document.getElementById("send-btn");
     const nameInput = document.getElementById("name"), textInput = document.getElementById("text");
+    const formBox = document.getElementById("form-box"), stubBox = document.getElementById("stub-box");
+    const stubTitle = document.getElementById("stub-title"), stubDesc = document.getElementById("stub-desc");
+    const pollBox = document.getElementById("poll-box");
+
     let cooldownTimer = null, rxLocked = false, activePollId = null, pollInFlight = false;
+    let roomVerified = false, roomActive = false, pollInterval = null;
 
     function safeGet(key) {
       try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -100,10 +112,48 @@
       }
     }
 
+    function hidePoll() {
+      activePollId = null;
+      pollBox.classList.remove("visible");
+      document.getElementById("poll-note").textContent = "";
+    }
+
+    function stopPollInterval() {
+      if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+      }
+    }
+
+    function showStub(title, desc, statusClass = "muted", statusText = "") {
+      roomVerified = true;
+      roomActive = false;
+      clearInterval(cooldownTimer);
+      cooldownTimer = null;
+      stopPollInterval();
+      hidePoll();
+      formBox.style.display = "none";
+      stubBox.style.display = "block";
+      stubTitle.textContent = title;
+      stubDesc.textContent = desc;
+      statusEl.className = "status " + statusClass;
+      statusEl.textContent = statusText;
+    }
+
+    function showForm() {
+      roomVerified = true;
+      roomActive = true;
+      stubBox.style.display = "none";
+      formBox.style.display = "block";
+      statusEl.className = "status muted";
+      statusEl.textContent = "";
+      restoreCooldownIfNeeded();
+    }
+
     function onFieldInput(el) {
       el.classList.remove("invalid");
       if (statusEl.classList.contains("err")) {
-        statusEl.className = "status";
+        statusEl.className = "status muted";
         statusEl.textContent = "";
       }
     }
@@ -116,23 +166,44 @@
     const savedName = (safeGet(NAME_STORAGE_KEY) || "").trim();
     if (savedName) nameInput.value = savedName.slice(0, 30);
 
-    if (!room) {
-      document.getElementById("form-box").style.display = "none";
-      statusEl.className = "status err";
-      statusEl.textContent = "Отсканируйте корректный QR-код на экране мероприятия.";
+    function startCooldown(seconds) {
+      clearInterval(cooldownTimer);
+      let left = Math.max(1, Math.floor(seconds));
+      btn.disabled = true;
+      btn.textContent = `Подождите ${left} сек...`;
+      cooldownTimer = setInterval(() => {
+        left--;
+        if (left <= 0) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+          btn.disabled = !roomActive;
+          btn.textContent = "Отправить";
+        } else {
+          btn.textContent = `Подождите ${left} сек...`;
+        }
+      }, 1000);
+    }
+
+    function restoreCooldownIfNeeded() {
+      const lastSent = Number(safeGet("event_chat_last_sent") || 0);
+      if (Number.isFinite(lastSent) && lastSent > 0) {
+        const leftInit = COOLDOWN_SEC - Math.floor((Date.now() - lastSent) / 1000);
+        if (leftInit > 0) startCooldown(leftInit);
+      }
     }
 
     async function checkPoll() {
-      if (!room || pollInFlight) return;
+      if (!room || !roomVerified || !roomActive || pollInFlight) return;
       pollInFlight = true;
       try {
         const res = await fetchWithTimeout(`${DB_URL}/rooms/${room}/poll/meta.json`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          hidePoll();
+          return;
+        }
         const meta = await res.json();
-        const box = document.getElementById("poll-box");
         if (!meta || meta.status !== "active" || !meta.id) {
-          box.classList.remove("visible");
-          activePollId = null;
+          hidePoll();
           return;
         }
         activePollId = String(meta.id);
@@ -143,13 +214,13 @@
         const voted = safeGet(`poll_voted_${activePollId}`);
         btnA.disabled = btnB.disabled = !!voted;
         note.textContent = voted ? "Ваш голос принят!" : "";
-        box.classList.add("visible");
+        pollBox.classList.add("visible");
       } catch (e) {}
       finally { pollInFlight = false; }
     }
 
     async function castVote(choice) {
-      if (!room || !activePollId || (choice !== "A" && choice !== "B")) return;
+      if (!room || !roomActive || !activePollId || (choice !== "A" && choice !== "B")) return;
       const pollId = activePollId;
       const btnA = document.getElementById("poll-btn-a"), btnB = document.getElementById("poll-btn-b"), note = document.getElementById("poll-note");
       btnA.disabled = btnB.disabled = true;
@@ -168,33 +239,8 @@
       }
     }
 
-    if (room) { checkPoll(); setInterval(checkPoll, 4000); }
-
-    function startCooldown(seconds) {
-      clearInterval(cooldownTimer);
-      let left = Math.max(1, Math.floor(seconds));
-      btn.disabled = true;
-      btn.textContent = `Подождите ${left} сек...`;
-      cooldownTimer = setInterval(() => {
-        left--;
-        if (left <= 0) {
-          clearInterval(cooldownTimer);
-          btn.disabled = false;
-          btn.textContent = "Отправить";
-        } else {
-          btn.textContent = `Подождите ${left} сек...`;
-        }
-      }, 1000);
-    }
-
-    const lastSent = Number(safeGet("event_chat_last_sent") || 0);
-    if (Number.isFinite(lastSent) && lastSent > 0) {
-      const leftInit = COOLDOWN_SEC - Math.floor((Date.now() - lastSent) / 1000);
-      if (leftInit > 0) startCooldown(leftInit);
-    }
-
     async function sendReaction(emoji) {
-      if (!room || rxLocked) return;
+      if (!room || !roomActive || rxLocked) return;
       rxLocked = true;
       const rxBtns = document.querySelectorAll(".rx-btn");
       rxBtns.forEach(b => b.disabled = true);
@@ -202,8 +248,12 @@
         const activeRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/active.json`);
         const isActive = activeRes.ok ? await activeRes.json() : false;
         if (!isActive) {
-          statusEl.className = "status err";
-          statusEl.textContent = "Приём сейчас закрыт или мероприятие завершено.";
+          showStub(
+            "Приём сообщений закрыт",
+            "Ведущий поставил приём на паузу или завершил мероприятие.",
+            "err",
+            "Приём сейчас закрыт или мероприятие завершено."
+          );
           return;
         }
         const postRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/reactions.json`, {
@@ -218,13 +268,13 @@
       } finally {
         setTimeout(() => {
           rxLocked = false;
-          rxBtns.forEach(b => b.disabled = false);
+          if (roomActive) rxBtns.forEach(b => b.disabled = false);
         }, RX_COOLDOWN_MS);
       }
     }
 
     async function sendMessage() {
-      if (!room) return;
+      if (!room || !roomActive) return;
       const name = nameInput.value.trim();
       const text = textInput.value.trim();
 
@@ -248,16 +298,19 @@
 
       btn.disabled = true;
       btn.textContent = "Отправка...";
-      statusEl.className = "status";
+      statusEl.className = "status muted";
       statusEl.textContent = "";
 
       try {
         const activeRes = await fetchWithTimeout(`${DB_URL}/rooms/${room}/active.json`);
         const isActive = activeRes.ok ? await activeRes.json() : false;
         if (!isActive) {
-          statusEl.className = "status err";
-          statusEl.textContent = "Приём сообщений сейчас закрыт или мероприятие завершено.";
-          btn.disabled = false;
+          showStub(
+            "Приём сообщений закрыт",
+            "Ведущий поставил приём на паузу или завершил мероприятие.",
+            "err",
+            "Приём сообщений сейчас закрыт или мероприятие завершено."
+          );
           btn.textContent = "Отправить";
           return;
         }
@@ -280,6 +333,53 @@
         btn.textContent = "Отправить";
       }
     }
+
+    async function verifyRoom() {
+      if (!room) {
+        showStub(
+          "Комната не указана",
+          "Отсканируйте актуальный QR-код на экране мероприятия."
+        );
+        return;
+      }
+
+      statusEl.className = "status muted";
+      statusEl.textContent = "Проверяем комнату...";
+
+      try {
+        const res = await fetchWithTimeout(`${DB_URL}/rooms/${room}/active.json`);
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          showStub(
+            "Комната закрыта или удалена",
+            "Эта ссылка больше не активна. Попросите ведущего открыть актуальный QR-код."
+          );
+          return;
+        }
+        if (!res.ok) throw new Error("HTTP " + res.status);
+
+        const isActive = await res.json();
+        if (isActive === true) {
+          showForm();
+          stopPollInterval();
+          await checkPoll();
+          pollInterval = setInterval(checkPoll, 4000);
+        } else {
+          showStub(
+            "Комната закрыта или удалена",
+            "Приём сообщений остановлен или комната уже удалена из базы."
+          );
+        }
+      } catch (e) {
+        showStub(
+          "Не удалось проверить комнату",
+          "Проверьте интернет-соединение или обновите страницу позже.",
+          "err",
+          "Нет связи с сервером."
+        );
+      }
+    }
+
+    verifyRoom();
   </script>
 </body>
 </html>
